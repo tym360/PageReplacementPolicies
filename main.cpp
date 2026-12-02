@@ -120,10 +120,10 @@ int main(int argc, char* argv[]) {
         }
         if (!quiet) {
             if (CountRef == 1 || page != lastPage) {
-                printf("[%ld/%ld] at %lx Page %lx \n", CountRef, errors, address, page);
+                printf("[%ld/%ld] At: %lx Page: %lx\n", CountRef, errors, address, page);
             }
             else if (showFullAddress) {
-                printf("[%ld/%ld] at %lx \n", CountRef, errors, address);
+                printf("[%ld/%ld] At: %lx\n", CountRef, errors, address);
             }
         }
         lastPage = page;
