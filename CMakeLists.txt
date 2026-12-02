@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.20)
 project (ReplacementAssignment CXX ASM_NASM)
 set(CMAKE_CXX_STANDARD 14)
 
+set(CMAKE_ASM_NASM_OBJECT_FORMATE elf64)
+set(CMAKE_ASM_NASM_LINK_EXECUTABLE "ld <CMAKE_ASM_NASM_LINK_FLAGS> <LINK_FLAGS> <OBJECTS> -o <TARGET> <LINK_LIBRARIES>")
+
 add_executable(ReplacementAssignment main.cpp
         main.cpp
         main.cpp

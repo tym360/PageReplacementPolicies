@@ -4,56 +4,137 @@
 #include <sys/wait.h>
 #include <sys/errno.h>
 #include <linux/ptrace.h>
+#include "ReplacementMethods.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <signal.h>
+#include <sys/user.h>
 
 int main(int argc, char* argv[]) {
-    pid_t ch_pid = fork();
-    if (ch_pid == 0) {
-        // Tell parent to trace this process
-        ptrace(static_cast<__ptrace_request>(PTRACE_TRACEME), getpid(), nullptr, nullptr);
-        raise(SIGSTOP); // stop myself so the parent can start tracing
-        char *args[] = {(char *) "ls", (char *) "-l", nullptr};
-        execvp(args[0], args);
-    } else {
-        ptrace_syscall_info sc_info;
-        // Wait for the child to stop before starting to trace its system calls
-        wait(nullptr);
-        perror("After first wait in parent");
-        ptrace((__ptrace_request) PTRACE_SETOPTIONS, ch_pid, nullptr, PTRACE_O_TRACESYSGOOD);
-        perror("After PTRACE_SETOPTIONS");
-        // Start tracing at the (first) system call of the child process
-        ptrace((__ptrace_request) PTRACE_SYSCALL, ch_pid, nullptr, nullptr);
-        perror("After PTRACE_SYSCALL");
-        while(true) {
-            pid_t who = wait(nullptr);
-            if (errno)
-                perror("After parent wait in loop");
-            if (who == -1 || errno) break;
-            // Get information about the current system call
-            ptrace((__ptrace_request) PTRACE_GET_SYSCALL_INFO, ch_pid, sizeof(sc_info), &sc_info);
-            if (errno)
-                perror("After GET_SYSCALL_INFO");
-            switch(sc_info.op) {
-                case PTRACE_SYSCALL_INFO_ENTRY:
-                    // This point is reached when the child is about to start a system call
-                    std::printf("System call ID:%lld ", sc_info.entry.nr);
-                    break;
-                case PTRACE_SYSCALL_INFO_EXIT:
-                    // This point is reached when the child has completed the system call
-                    if (!sc_info.exit.is_error)
-                        std::printf("==> %llx\n", sc_info.exit.rval);
-                    else
-                        std::printf("==> ERROR\n");
-                    break;
-                case PTRACE_SYSCALL_INFO_NONE:
-                    std::printf("None of options???\n");
-                    break;
-                default:
-                    std::printf("Unknown action ?????\n");
-            }
-            // Continue tracing to the next system call of the child process
-            ptrace((__ptrace_request) PTRACE_SYSCALL, ch_pid, nullptr, nullptr);
+    char* method = (char*) "fifo";
+    bool showFullAddress = false;
+    bool quiet = false;
+
+    // Go through the arguments and set them up for running
+    int i = 1;
+    while (i < argc) {
+        if (strcmp(argv[i], "-p") == 0 && i + 1 < argc) {
+            method = argv[i + 1];
+            i = i + 2;
         }
-        std::cout << "From Parent" << std::endl;
+        else if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
+            maxFrames = atoi(argv[i + 1]);
+            i = i + 2;
+        }
+        else if (strcmp(argv[i], "-v") == 0) {
+            showFullAddress = true;
+            i = i + 1;
+        }
+        else if (strcmp(argv[i], "-q") == 0) {
+            quiet = true;
+            i = i + 1;
+        }
+        else {
+            break;
+        }
     }
+    // Look for errors in users input
+    int start = i;
+    if (start >= argc) {
+        printf("How To Use: methods: -p fifo|lru|clock|lfu -n number of frames");
+        return 1;
+    }
+    if (maxFrames < 1 || maxFrames > 1000) {
+        printf("maxFrames = %d\n", maxFrames);
+        return 1;
+    }
+    if (strcmp(method, "fifo") != 0 && strcmp(method, "lru") != 0 && strcmp(method, "clock") != 0 && strcmp(method, "lfu") != 0) {
+        printf("Not a valid method\n");
+        return 1;
+    }
+    // Start tracing process. and run child code
+    int ch_pid = fork();
+    if (ch_pid == 0) {
+        ptrace(static_cast <__ptrace_request>(PTRACE_TRACEME), getpid(), nullptr, nullptr);
+        raise(SIGSTOP);
+
+        char **args = &argv[start];
+        execvp(args[0], args);
+        perror("execvp");
+        exit(1);
+    }
+    // wait for child and run parent
+    long pageSize = sysconf(_SC_PAGESIZE);
+    long CountRef = 0;
+    long errors = 0;
+    long lastPage = 0;
+    user_regs_struct regs;
+
+    wait(nullptr);
+    perror("Wait in parent");
+    ptrace((__ptrace_request) PTRACE_SETOPTIONS, ch_pid, nullptr, (void *) PTRACE_O_TRACESYSGOOD);
+    perror("after options are set");
+    ptrace((__ptrace_request) PTRACE_SINGLESTEP, ch_pid, nullptr, nullptr);
+    perror("After single step");
+
+    while (true) {
+        errno = 0;
+        int who = wait(nullptr);
+        if (errno) {
+            perror("error in loop");
+        }
+        if (who == -1 || errno) {
+            break;
+        }
+
+        ptrace((__ptrace_request) PTRACE_GETREGS, ch_pid, nullptr, &regs);
+        if (errno) {
+            break;
+        }
+        // Get addresses / page
+        long address = regs.rip;
+        long page = address / pageSize;
+
+        CountRef = CountRef + 1;
+        bool error;
+        // Start page replacement with the set method.
+        if (strcmp(method, "fifo") == 0) {
+            error = fifo(page);
+        }
+        else if (strcmp(method, "lru") == 0) {
+            error = lru(page);
+        }
+        else if (strcmp(method, "clock") == 0) {
+            error = clock(page);
+        }
+        else {
+            error = lfu(page);
+        }
+        // Print based upon the users settigns
+        if (error) {
+            errors = errors + 1;
+            if (quiet) {
+                printf("page error #%ld at %lx\n", errors, page);
+            }
+        }
+        if (!quiet) {
+            if (CountRef == 1 || page != lastPage) {
+                printf("[%ld/%ld] at %lx Page %lx \n", CountRef, errors, address, page);
+            }
+            else if (showFullAddress) {
+                printf("[%ld/%ld] at %lx \n", CountRef, errors, address);
+            }
+        }
+        lastPage = page;
+        ptrace((__ptrace_request) PTRACE_SINGLESTEP, ch_pid, nullptr, nullptr);
+
+    }
+    // Print out summary
+    double percent = 0;
+    if (CountRef > 0) {
+        percent = 100.0 * errors / CountRef;
+    }
+    printf("\n Page Allocation: %d, CountRef: %ld, Page Errors: %ld (%.4f%%)\n", maxFrames, CountRef, errors, percent);
     return 0;
 }

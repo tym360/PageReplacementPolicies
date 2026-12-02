@@ -6,7 +6,7 @@
 #define REPLACEMENTASSIGNMENT_REPLACEMENTMETHODS_H
 
 long frames[1000];
-long time = 0;
+long times = 0;
 
 int maxFrames = 10;
 int used = 0;
@@ -15,11 +15,12 @@ int findPage(long page) {
         if (frames[i] == page) {
             return i;
         }
-        return -404;
     }
+    return -404;
 }
 
 // First in first out replace onDeck
+int onDeck = 0;
 bool fifo(long page) {
     if (findPage(page) != -404) {
         return false;
@@ -33,14 +34,14 @@ bool fifo(long page) {
     onDeck = (onDeck + 1) % maxFrames;
     return true;
 }
-int onDeck = 0;
+
 long last[1000];
 // replace lest used frame
 bool lru(long page) {
-    time = time + 1;
+    times = times + 1;
     int i = findPage(page);
-    if (1 != -404) {
-        last[i] = time;
+    if (i != -404) {
+        last[i] = times;
         return false;
     }
     if (used < maxFrames) {
@@ -49,14 +50,14 @@ bool lru(long page) {
     }
     else {
         i = 0;
-        for (int x = 0; x < maxFrames; x++) {
-            if (used[j] < used[i]) {
-                i = j;
+        for (int x = 1; x < maxFrames; x++) {
+            if (last[x] < last[i]) {
+                i = x;
             }
         }
     }
     frames[i] = page;
-    last[i] = time;
+    last[i] = times;
     return true;
 }
 int bit[1000];
@@ -97,9 +98,9 @@ bool lfu(long page) {
     }
     else {
         i = 0;
-        for (int x = 0; x < maxFrames; x++) {
-            if (used[j] < used[i]) {
-                i = j;
+        for (int x = 1; x < maxFrames; x++) {
+            if (frequency[x] < frequency[i]) {
+                i = x;
             }
         }
     }
