@@ -1,4 +1,0 @@
-/home/mctaggat/Desktop/ReplacementAssignment/CMakeFiles/ReplacementAssignment.dir
-/home/mctaggat/Desktop/ReplacementAssignment/CMakeFiles/short-loop.dir
-/home/mctaggat/Desktop/ReplacementAssignment/CMakeFiles/edit_cache.dir
-/home/mctaggat/Desktop/ReplacementAssignment/CMakeFiles/rebuild_cache.dir
